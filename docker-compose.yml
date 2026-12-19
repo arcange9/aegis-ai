@@ -1,0 +1,76 @@
+services:
+  postgres:
+    image: ankane/pgvector:latest
+    container_name: aegis_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: aegis_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: always
+
+  redis:
+    image: redis:7-alpine
+    container_name: aegis_redis
+    ports:
+      - "6379:6379"
+    restart: always
+
+  backend:
+    build: ./backend
+    container_name: aegis_backend
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:password@postgres:5432/aegis_db
+      REDIS_URL: redis://redis:6379/0
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN}
+      BACKEND_API_URL: http://backend:8000/api/v1
+    depends_on:
+      - postgres
+      - redis
+    restart: always
+
+  celery_worker:
+    build: ./backend
+    container_name: aegis_celery_worker
+    command: celery -A app.tasks.celery_app.celery_app worker --loglevel=info
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+asyncpg://postgres:password@postgres:5432/aegis_db
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      BACKEND_API_URL: http://backend:8000/api/v1
+    depends_on:
+      - redis
+      - postgres
+    restart: always
+
+  celery_beat:
+    build: ./backend
+    container_name: aegis_celery_beat
+    command: celery -A app.tasks.celery_app.celery_app beat --loglevel=info
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - redis
+    restart: always
+
+  frontend:
+    build: ./frontend
+    container_name: aegis_frontend
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+    depends_on:
+      - backend
+    restart: always
+
+volumes:
+  pgdata:
